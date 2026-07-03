@@ -50,7 +50,10 @@ import {
   Sun,
   Moon,
   Contrast,
-  Eye
+  Eye,
+  Menu,
+  ChevronLeft,
+  ChevronRight
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -87,6 +90,7 @@ export default function App() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
 
   // Core Session Context
   const [context, setContext] = useState<SessionContext>({
@@ -111,6 +115,17 @@ export default function App() {
 
   // Mode Fokus State
   const [isFocusMode, setIsFocusMode] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth >= 1024);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 768);
+    };
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   // Theme / Aksesibilitas State
   const [theme, setTheme] = useState<"light" | "dark" | "high-contrast" | "minimal">((() => {
@@ -339,6 +354,8 @@ export default function App() {
   };
 
   const handleGoogleSignIn = async () => {
+    if (signingIn) return;
+    setSigningIn(true);
     try {
       const res = await googleSignIn();
       if (res) {
@@ -346,8 +363,22 @@ export default function App() {
         setAccessToken(res.accessToken);
         loadHistory(res.user.uid);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Sign in failed", err);
+      let msg = "Gagal masuk menggunakan Google.";
+      if (err?.code === "auth/popup-blocked") {
+        msg += "\n\nPop-up diblokir oleh browser Anda. Silakan izinkan pop-up untuk situs ini, nonaktifkan pemblokir iklan (ad-blocker), atau buka aplikasi langsung di tab baru.";
+      } else if (err?.code === "auth/cancelled-popup-request") {
+        msg += "\n\nPermintaan masuk ganda terdeteksi atau proses dibatalkan.";
+      } else if (err?.code === "auth/popup-closed-by-user") {
+        msg += "\n\nJendela pop-up masuk ditutup sebelum proses selesai.";
+      } else {
+        msg += `\n\nDetail: ${err?.message || err}`;
+      }
+      msg += "\n\nTip: Jika Anda mengalami masalah masuk di dalam frame preview AI Studio, silakan buka aplikasi langsung di tab baru menggunakan tombol 'Buka di Tab Baru' di kanan atas preview.";
+      alert(msg);
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -710,18 +741,36 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 font-sans antialiased text-slate-900 dark:text-slate-100 flex flex-col md:flex-row border-slate-200 dark:border-slate-800 transition-colors duration-300" id="applet-root">
       
       {/* Left Sidebar - Premium Bento Sidebar */}
-      <aside className={`w-full md:w-80 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 print:hidden shadow-sm transition-all duration-300 ${isFocusMode ? "hidden md:hidden" : ""}`} id="bento-sidebar">
-        <div className="p-6 flex flex-col h-full justify-between">
+      <AnimatePresence initial={false}>
+        {!isFocusMode && isSidebarOpen && (
+          <motion.aside
+            id="bento-sidebar"
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: isMobile ? "100%" : "20rem", opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 300, damping: 32 }}
+            className="w-full md:w-80 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 print:hidden shadow-sm overflow-hidden"
+          >
+            <div className="p-6 flex flex-col h-full justify-between w-full md:w-80 md:min-w-[20rem]">
           <div>
             {/* Logo / Brand block */}
-            <div className="flex items-center gap-3 mb-8">
-              <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-extrabold shadow-md shadow-indigo-100">
-                <GraduationCap className="w-5.5 h-5.5" />
+            <div className="flex items-center justify-between gap-3 mb-8">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-extrabold shadow-md shadow-indigo-100">
+                  <GraduationCap className="w-5.5 h-5.5" />
+                </div>
+                <div>
+                  <h1 className="text-lg font-bold tracking-tight text-indigo-950 dark:text-white leading-tight">GuruPintar</h1>
+                  <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold uppercase tracking-wider">Kurikulum Merdeka</p>
+                </div>
               </div>
-              <div>
-                <h1 className="text-lg font-bold tracking-tight text-indigo-950 leading-tight">GuruPintar</h1>
-                <p className="text-[10px] text-indigo-600 font-semibold uppercase tracking-wider">Kurikulum Merdeka</p>
-              </div>
+              <button
+                onClick={() => setIsSidebarOpen(false)}
+                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 rounded-xl transition cursor-pointer"
+                title="Sembunyikan Sidebar"
+              >
+                <ChevronLeft className="w-4.5 h-4.5" />
+              </button>
             </div>
             
             {/* Konfigurasi Sesi Section */}
@@ -999,7 +1048,9 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
             </div>
           </div>
         </div>
-      </aside>
+        </motion.aside>
+      )}
+      </AnimatePresence>
 
       {/* Main Content Area - Bento Layout */}
       <main className={`flex-1 flex flex-col overflow-y-auto transition-all duration-300 ${isFocusMode ? "p-0 md:p-4 bg-white dark:bg-slate-900" : "p-4 md:p-8"}`}>
@@ -1007,13 +1058,22 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
         {/* Top Header */}
         {!isFocusMode && (
           <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
-          <div>
-            <h2 className="text-2xl font-bold text-slate-900 dark:text-white uppercase tracking-tight" id="bento-header-title">Pusat Administrasi</h2>
-            <p className="text-slate-500 dark:text-slate-400 text-xs md:text-sm">
-              {context.guru.nama 
-                ? `Selamat pagi, ${context.guru.nama}. Siap mengajar hari ini?` 
-                : "Selamat pagi, Guru Indonesia. Siap mengajar hari ini?"}
-            </p>
+          <div className="flex items-center gap-3.5">
+            <button
+              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+              className="p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-2xl shadow-sm transition-all duration-200 cursor-pointer flex items-center justify-center shrink-0"
+              title={isSidebarOpen ? "Sembunyikan Sidebar" : "Tampilkan Sidebar"}
+            >
+              {isSidebarOpen ? <ChevronLeft className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+            <div>
+              <h2 className="text-2xl font-bold text-slate-900 dark:text-white uppercase tracking-tight" id="bento-header-title">Pusat Administrasi</h2>
+              <p className="text-slate-500 dark:text-slate-400 text-xs md:text-sm">
+                {context.guru.nama 
+                  ? `Selamat pagi, ${context.guru.nama}. Siap mengajar hari ini?` 
+                  : "Selamat pagi, Guru Indonesia. Siap mengajar hari ini?"}
+              </p>
+            </div>
           </div>
           
           {/* Theme Selector + User Profile / Auth State */}
@@ -1077,17 +1137,24 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
             ) : (
               <button
                 onClick={handleGoogleSignIn}
-                className="gsi-material-button bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1.5 rounded-xl text-[11px] flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                disabled={signingIn}
+                className={`gsi-material-button bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1.5 rounded-xl text-[11px] flex items-center gap-1.5 shadow-sm transition cursor-pointer ${
+                  signingIn ? "opacity-60 cursor-not-allowed" : ""
+                }`}
               >
-                <div className="bg-white p-0.5 rounded-full shrink-0">
-                  <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style={{ display: "block", width: "12px", height: "12px" }}>
-                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
-                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
-                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
-                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
-                  </svg>
-                </div>
-                <span>Sign In Google</span>
+                {signingIn ? (
+                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
+                ) : (
+                  <div className="bg-white p-0.5 rounded-full shrink-0">
+                    <svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" style={{ display: "block", width: "12px", height: "12px" }}>
+                      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"></path>
+                      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"></path>
+                      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"></path>
+                      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"></path>
+                    </svg>
+                  </div>
+                )}
+                <span>{signingIn ? "Menghubungkan..." : "Sign In Google"}</span>
               </button>
             )}
           </div>
@@ -1294,37 +1361,45 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
           </div>
 
           {/* Right Bento Column - Document list & Helper Info */}
-          {!isFocusMode && (
-            <div className="xl:col-span-4 space-y-6">
-            
-            {/* Saved Documents block */}
-            <DocumentList 
-              documents={historyDocs}
-              activeDocumentId={activeDoc?.id || null}
-              onSelectDocument={(doc) => {
-                setActiveDoc(doc);
-                setActiveTab("VIEWER");
-              }}
-              onDeleteDocument={handleDeleteDoc}
-            />
+          <AnimatePresence>
+            {!isFocusMode && (
+              <motion.div
+                initial={{ opacity: 0, x: 30 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 30 }}
+                transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                className="xl:col-span-4 space-y-6 w-full"
+              >
+              
+              {/* Saved Documents block */}
+              <DocumentList 
+                documents={historyDocs}
+                activeDocumentId={activeDoc?.id || null}
+                onSelectDocument={(doc) => {
+                  setActiveDoc(doc);
+                  setActiveTab("VIEWER");
+                }}
+                onDeleteDocument={handleDeleteDoc}
+              />
 
-            {/* Quick Note / Petunjuk Alur Kerja Bento block */}
-            <div className="bg-amber-50 rounded-3xl p-6 border border-amber-200 text-slate-700 flex gap-4" id="bento-quick-guide">
-              <div className="w-10 h-10 bg-amber-200 rounded-full flex items-center justify-center text-amber-700 font-bold shrink-0">
-                💡
+              {/* Quick Note / Petunjuk Alur Kerja Bento block */}
+              <div className="bg-amber-50 rounded-3xl p-6 border border-amber-200 text-slate-700 flex gap-4" id="bento-quick-guide">
+                <div className="w-10 h-10 bg-amber-200 rounded-full flex items-center justify-center text-amber-700 font-bold shrink-0">
+                  💡
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs font-extrabold text-amber-900 tracking-tight uppercase">Catatan Cepat & Alur Kerja</p>
+                  <ol className="list-decimal pl-4 space-y-1.5 text-[11px] leading-relaxed text-amber-800">
+                    <li>Lengkapi data sekolah & guru di tab <strong>Profil</strong>.</li>
+                    <li>Tempel teks Capaian Pembelajaran resmi di tab <strong>CP</strong>.</li>
+                    <li>Klik <strong>Analisis CP</strong> untuk memecah CP menjadi Tujuan Pembelajaran (TP).</li>
+                    <li>Pilih TP dan buat dokumen administrasi lainnya sesuai kebutuhan!</li>
+                  </ol>
+                </div>
               </div>
-              <div className="space-y-2">
-                <p className="text-xs font-extrabold text-amber-900 tracking-tight uppercase">Catatan Cepat & Alur Kerja</p>
-                <ol className="list-decimal pl-4 space-y-1.5 text-[11px] leading-relaxed text-amber-800">
-                  <li>Lengkapi data sekolah & guru di tab <strong>Profil</strong>.</li>
-                  <li>Tempel teks Capaian Pembelajaran resmi di tab <strong>CP</strong>.</li>
-                  <li>Klik <strong>Analisis CP</strong> untuk memecah CP menjadi Tujuan Pembelajaran (TP).</li>
-                  <li>Pilih TP dan buat dokumen administrasi lainnya sesuai kebutuhan!</li>
-                </ol>
-              </div>
-            </div>
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
           
         </div>
       </main>
