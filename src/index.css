@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+@media print {
+  /* Hide all non-printable layout elements and controls */
+  header,
+  aside,
+  #sidebar-panel,
+  #ai-powered-banner,
+  .no-print,
+  button,
+  footer,
+  #smart-summary-box,
+  #tp-workload-visualizer,
+  .bg-slate-900 {
+    display: none !important;
+  }
+
+  /* Expand main container to occupy full width and disable scrolling */
+  body, html, main {
+    background: white !important;
+    color: black !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  /* Format document viewer as plain sheet */
+  #document-viewer {
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  /* High contrast table borders for printing */
+  table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  th, td {
+    border: 1px solid #cbd5e1 !important; /* slate-300 */
+    padding: 8px !important;
+    color: black !important;
+  }
+
+  /* Force browser to print exact colors, shading, and backgrounds */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
+/* High Contrast Mode CSS overrides */
+.theme-high-contrast {
+  --bg-slate-50: #ffffff;
+  --bg-slate-100: #ffffff;
+  --bg-slate-200: #000000;
+  --text-slate-500: #000000;
+  --text-slate-600: #000000;
+  --text-slate-700: #000000;
+  --border-slate-200: #000000;
+}
+
+.theme-high-contrast {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+
+.theme-high-contrast #applet-root,
+.theme-high-contrast main,
+.theme-high-contrast aside,
+.theme-high-contrast div,
+.theme-high-contrast section,
+.theme-high-contrast table,
+.theme-high-contrast select,
+.theme-high-contrast textarea,
+.theme-high-contrast input {
+  background-color: #ffffff !important;
+  background-image: none !important;
+  color: #000000 !important;
+  border-color: #000000 !important;
+  box-shadow: none !important;
+}
+
+.theme-high-contrast p,
+.theme-high-contrast span,
+.theme-high-contrast h1,
+.theme-high-contrast h2,
+.theme-high-contrast h3,
+.theme-high-contrast h4,
+.theme-high-contrast h5,
+.theme-high-contrast h6,
+.theme-high-contrast th,
+.theme-high-contrast td {
+  color: #000000 !important;
+  font-weight: 600 !important;
+}
+
+.theme-high-contrast button {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  border: 2px solid #000000 !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+
+.theme-high-contrast button * {
+  color: #ffffff !important;
+}
+
+.theme-high-contrast button:hover {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  border: 2px solid #000000 !important;
+}
+
+.theme-high-contrast button:hover * {
+  color: #000000 !important;
+}
+
+.theme-high-contrast svg {
+  stroke: currentColor !important;
+}
+
+/* Minimalist Focus Mode overrides */
+.theme-minimal {
+  background-color: #f8fafc !important;
+}
+
+.theme-minimal #applet-root {
+  background-color: #fafbfc !important;
+}
+
+.theme-minimal aside {
+  border-right: 1px solid #e2e8f0 !important;
+  box-shadow: none !important;
+  background-color: #f8fafc !important;
+}
+
+.theme-minimal main {
+  background-color: #fafbfc !important;
+}
+
+.theme-minimal .bg-white,
+.theme-minimal .bg-slate-50,
+.theme-minimal .bg-indigo-50,
+.theme-minimal .bg-gradient-to-r,
+.theme-minimal .bg-indigo-50\/50 {
+  background: #ffffff !important;
+  background-image: none !important;
+  border-color: #f1f5f9 !important;
+  box-shadow: none !important;
+}
+
+.theme-minimal #ai-powered-banner,
+.theme-minimal #academic-alerts-banner {
+  background: #f8fafc !important;
+  color: #334155 !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: none !important;
+}
+
+.theme-minimal #ai-powered-banner * {
+  color: #334155 !important;
+}
+
+.theme-minimal #ai-powered-banner span {
+  background-color: #e2e8f0 !important;
+  color: #475569 !important;
+}

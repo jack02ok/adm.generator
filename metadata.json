@@ -1,0 +1,6 @@
+{
+  "name": "Generator Administrasi Guru",
+  "description": "Aplikasi asisten administrasi mengajar untuk guru SD di Indonesia berbasis kurikulum merdeka dengan pendekatan Pembelajaran Mendalam (Deep Learning Approach) dan integrasi Google Workspace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
