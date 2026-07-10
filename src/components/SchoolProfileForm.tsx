@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { SchoolProfile, TeacherProfile, AcademicYear, SessionContext } from "../types";
 import { saveUserContext, loadUserContext } from "../lib/firebase";
 import { User } from "firebase/auth";
-import { Save, Check, School, User as UserIcon, Calendar, Sparkles, Sun, Moon, Contrast, Eye } from "lucide-react";
+import { Save, Check, School, User as UserIcon, Calendar, Sparkles, Sun, Moon, Contrast, Eye, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 
 interface SchoolProfileFormProps {
@@ -30,6 +30,7 @@ export default function SchoolProfileForm({
   const [karakteristikSiswa, setKarakteristikSiswa] = useState<string>(context.karakteristikSiswa || "");
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
 
   // Load from firestore if user is logged in
   useEffect(() => {
@@ -46,13 +47,67 @@ export default function SchoolProfileForm({
     }
   }, [user]);
 
+  // Load local draft if exists on mount
+  useEffect(() => {
+    const savedDraft = localStorage.getItem("autodraft_school_profile");
+    if (savedDraft) {
+      try {
+        const parsed = JSON.parse(savedDraft);
+        setSekolah(parsed.sekolah);
+        setGuru(parsed.guru);
+        setTahunAjaran(parsed.tahunAjaran);
+        setKarakteristikSiswa(parsed.karakteristikSiswa || "");
+        
+        const mergedContext = {
+          ...context,
+          sekolah: parsed.sekolah,
+          guru: parsed.guru,
+          tahunAjaran: parsed.tahunAjaran,
+          karakteristikSiswa: parsed.karakteristikSiswa,
+        };
+        onContextChange(mergedContext);
+        setDraftRestored(true);
+        setTimeout(() => setDraftRestored(false), 6000);
+      } catch (e) {
+        console.error("Gagal memulihkan draf profil:", e);
+      }
+    }
+  }, []);
+
   // Sync state if parent context changes
   useEffect(() => {
-    setSekolah(context.sekolah);
-    setGuru(context.guru);
-    setTahunAjaran(context.tahunAjaran);
-    setKarakteristikSiswa(context.karakteristikSiswa || "");
+    const isDifferent = 
+      JSON.stringify(context.sekolah) !== JSON.stringify(sekolah) ||
+      JSON.stringify(context.guru) !== JSON.stringify(guru) ||
+      JSON.stringify(context.tahunAjaran) !== JSON.stringify(tahunAjaran) ||
+      (context.karakteristikSiswa || "") !== karakteristikSiswa;
+
+    if (isDifferent) {
+      setSekolah(context.sekolah);
+      setGuru(context.guru);
+      setTahunAjaran(context.tahunAjaran);
+      setKarakteristikSiswa(context.karakteristikSiswa || "");
+    }
   }, [context]);
+
+  // Auto-draft saving every 30 seconds
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (sekolah.nama || guru.nama || karakteristikSiswa) {
+        const draftData = { sekolah, guru, tahunAjaran, karakteristikSiswa };
+        localStorage.setItem("autodraft_school_profile", JSON.stringify(draftData));
+        
+        window.dispatchEvent(new CustomEvent("autodraft-saved", {
+          detail: { 
+            type: "Konteks Sesi & Profil", 
+            timestamp: new Date().toLocaleTimeString("id-ID", { hour: '2-digit', minute: '2-digit', second: '2-digit' }) 
+          }
+        }));
+      }
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, [sekolah, guru, tahunAjaran, karakteristikSiswa]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,6 +168,17 @@ export default function SchoolProfileForm({
       </div>
 
       <form onSubmit={handleSubmit} className="p-6 space-y-6">
+        {draftRestored && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/50 p-4 rounded-2xl flex items-center gap-3 text-emerald-800 dark:text-emerald-300 text-xs font-semibold"
+          >
+            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Sistem Auto-Drafting: Draf profil sesi Anda telah dipulihkan secara otomatis dari penyimpanan lokal.</span>
+          </motion.div>
+        )}
+
         {/* Sekolah Section */}
         <div className="space-y-4">
           <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
@@ -377,7 +443,59 @@ export default function SchoolProfileForm({
           </div>
         )}
 
-        <div className="flex justify-end pt-2">
+        {/* Reset & Cleanup Section */}
+        <div className="space-y-4 border-t border-slate-100 dark:border-slate-800 pt-6">
+          <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
+            <Trash2 className="w-4 h-4 text-red-500" />
+            <h3 className="font-bold text-xs text-slate-800 dark:text-slate-200 uppercase tracking-wider">Atur Ulang Aplikasi & Bersihkan Data</h3>
+          </div>
+          
+          <div className="bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40 rounded-2xl p-5 grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div className="md:col-span-2 space-y-1.5">
+              <h4 className="text-xs font-extrabold text-amber-800 dark:text-amber-400 uppercase tracking-wider">Pembersihan Sesi & Data Simulasi</h4>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed font-semibold">
+                Anda dapat menghapus data simulasi (dummy calendar, dummy rapor, dan absensi pre-seed) serta dokumen riwayat lokal untuk memulai dengan data Anda sendiri yang sepenuhnya bersih dari awal.
+              </p>
+            </div>
+            <div className="flex flex-col justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm("Apakah Anda yakin ingin menghapus semua data dummy/simulasi (Kalender, Rapor, Siswa)? Data ini akan diganti dengan lembaran kosong bersih.")) {
+                    localStorage.setItem("guru_academic_events", "[]");
+                    localStorage.setItem("guru_student_reports", "[]");
+                    localStorage.setItem("guru_absensi_students", "[]");
+                    // Clear barcode attendances
+                    localStorage.setItem("guru_absensi_sessions", "[]");
+                    alert("Berhasil menghapus data dummy & simulasi. Halaman akan dimuat ulang.");
+                    window.location.reload();
+                  }
+                }}
+                className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 rounded-xl text-[10px] text-center transition cursor-pointer shadow-sm"
+              >
+                🗑️ Hapus Data Dummy & Simulasi
+              </button>
+              
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm("⚠️ PERINGATAN: Ini akan menghapus seluruh dokumen buatan lokal Anda (Modul Ajar, Prota, Prosem, dll) di browser ini secara permanen. Lanjutkan?")) {
+                    localStorage.removeItem("offline_documents");
+                    localStorage.removeItem("autodraft_modul_generator");
+                    localStorage.removeItem("autodraft_soal_materi");
+                    alert("Berhasil menghapus riwayat dokumen lokal. Halaman akan dimuat ulang.");
+                    window.location.reload();
+                  }
+                }}
+                className="w-full bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-bold py-2 rounded-xl text-[10px] text-center transition cursor-pointer"
+              >
+                ⚠️ Kosongkan Riwayat Dokumen
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end pt-4">
           <button
             type="submit"
             disabled={saving}

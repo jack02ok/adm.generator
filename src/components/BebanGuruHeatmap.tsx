@@ -30,6 +30,7 @@ interface WorkloadDay {
 export default function BebanGuruHeatmap({ documents }: BebanGuruHeatmapProps) {
   const [selectedDay, setSelectedDay] = useState<WorkloadDay | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>("2026-07"); // Default July 2026 (start of semester)
+  const [isSimulationDisabled, setIsSimulationDisabled] = useState(() => localStorage.getItem("guru_disable_simulation") === "true");
 
   // 1. Find Jurnal Harian & Jadwal Ajar documents in history
   const { jadwalDocs, jurnalDocs } = useMemo(() => {
@@ -66,7 +67,7 @@ export default function BebanGuruHeatmap({ documents }: BebanGuruHeatmapProps) {
           }
         });
       });
-    } else {
+    } else if (!isSimulationDisabled) {
       // Fallback Schedule if none generated yet (to show interactive beauty)
       scheduledLessonsByDayName["Senin"] = [
         { jamKe: 1, kelas: "Kelas IV-A", mapel: "Bahasa Indonesia", waktu: "07:30 - 08:40" },
@@ -135,7 +136,7 @@ export default function BebanGuruHeatmap({ documents }: BebanGuruHeatmapProps) {
           }
         });
       });
-    } else {
+    } else if (!isSimulationDisabled) {
       // Sample logged journals to make dashboard filled & beautiful on boot
       jurnalEntriesByDate["2026-07-13"] = [
         { tpCode: "TP01", elemen: "Menyimak", kegiatanAktual: "Pembukaan tahun ajaran baru & tes diagnostik awal", pencapaian: "95% siswa siap mengikuti instruksi dasar." }
@@ -255,7 +256,26 @@ export default function BebanGuruHeatmap({ documents }: BebanGuruHeatmapProps) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const newVal = !isSimulationDisabled;
+              setIsSimulationDisabled(newVal);
+              localStorage.setItem("guru_disable_simulation", newVal ? "true" : "false");
+              // Clear selectedDay to re-evaluate default selected day
+              setSelectedDay(null);
+            }}
+            className={`text-[11px] px-3 py-2 rounded-xl border font-bold transition-all duration-200 cursor-pointer ${
+              isSimulationDisabled
+                ? "bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-300"
+                : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200"
+            }`}
+            title={isSimulationDisabled ? "Aktifkan data simulasi ketika kosong" : "Sembunyikan data simulasi ketika kosong"}
+          >
+            {isSimulationDisabled ? "🔇 Tanpa Simulasi" : "🔊 Simulasi Aktif"}
+          </button>
+
           <select
             className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-700 font-bold outline-none"
             value={selectedMonth}

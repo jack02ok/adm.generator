@@ -47,6 +47,10 @@ export enum DocumentType {
   JURNAL_HARIAN = "JURNAL_HARIAN",
   PRESENSI = "PRESENSI",
   BUKU_NILAI = "BUKU_NILAI",
+  SURAT_EDARAN = "SURAT_EDARAN",
+  UNDANGAN_RAPAT = "UNDANGAN_RAPAT",
+  SOAL_LATIHAN = "SOAL_LATIHAN",
+  MATERI_AJAR = "MATERI_AJAR",
 }
 
 export interface GeneratedDocument {

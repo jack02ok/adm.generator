@@ -15,7 +15,8 @@ import {
   logout, 
   loadUserDocuments, 
   saveGeneratedDocument, 
-  deleteGeneratedDocument 
+  deleteGeneratedDocument,
+  updateGeneratedDocument
 } from "./lib/firebase";
 import { User } from "firebase/auth";
 import SchoolProfileForm from "./components/SchoolProfileForm";
@@ -28,9 +29,16 @@ import AcademicCalendar from "./components/AcademicCalendar";
 import BebanGuruHeatmap from "./components/BebanGuruHeatmap";
 import AdminChecklist from "./components/AdminChecklist";
 import ModulGenerator from "./components/ModulGenerator";
+import AdminCategories from "./components/AdminCategories";
+import TPDropdown from "./components/TPDropdown";
+import VisualisasiElemenDonut from "./components/VisualisasiElemenDonut";
+import AbsensiBarcode from "./components/AbsensiBarcode";
+import GeneratorSoalMateri from "./components/GeneratorSoalMateri";
+import AppTour from "./components/AppTour";
 import { 
   School, 
   BookOpen, 
+  Brain,
   PlusCircle, 
   FileText, 
   Sparkles, 
@@ -53,7 +61,13 @@ import {
   Eye,
   Menu,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  RefreshCw,
+  QrCode,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
+  RotateCcw
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -172,8 +186,100 @@ export default function App() {
   const [showJournalAlert, setShowJournalAlert] = useState(false);
   const [hasCheckedJournalAlert, setHasCheckedJournalAlert] = useState(false);
 
+  // Auto-drafting systems toast notification
+  const [autodraftToast, setAutodraftToast] = useState<{ show: boolean; type: string; timestamp: string } | null>(null);
+
+  useEffect(() => {
+    const handleAutoDraftSaved = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      setAutodraftToast({
+        show: true,
+        type: customEvent.detail?.type || "Draf Kerja",
+        timestamp: customEvent.detail?.timestamp || new Date().toLocaleTimeString("id-ID")
+      });
+    };
+
+    window.addEventListener("autodraft-saved", handleAutoDraftSaved);
+    return () => window.removeEventListener("autodraft-saved", handleAutoDraftSaved);
+  }, []);
+
+  useEffect(() => {
+    if (autodraftToast?.show) {
+      const timer = setTimeout(() => {
+        setAutodraftToast(null);
+      }, 4000);
+      return () => clearTimeout(timer);
+    }
+  }, [autodraftToast]);
+
   // Academic Calendar Events state for Dashboard notification
   const [academicEvents, setAcademicEvents] = useState<any[]>([]);
+
+  // Dashboard component reordering system
+  const [dashboardOrder, setDashboardOrder] = useState<string[]>(() => {
+    const saved = localStorage.getItem("dashboard_component_order");
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length >= 4) {
+          return parsed;
+        }
+      } catch (e) {}
+    }
+    return ["welcome", "checklist", "donut_chart", "heatmap"];
+  });
+
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+
+  const handleDragStart = (index: number) => {
+    setDraggedIndex(index);
+  };
+
+  const handleDragOver = (e: React.DragEvent, index: number) => {
+    e.preventDefault();
+  };
+
+  const handleDrop = (e: React.DragEvent, targetIndex: number) => {
+    e.preventDefault();
+    if (draggedIndex === null) return;
+    
+    const newOrder = [...dashboardOrder];
+    const [draggedItem] = newOrder.splice(draggedIndex, 1);
+    newOrder.splice(targetIndex, 0, draggedItem);
+    
+    setDashboardOrder(newOrder);
+    localStorage.setItem("dashboard_component_order", JSON.stringify(newOrder));
+    setDraggedIndex(null);
+
+    window.dispatchEvent(new CustomEvent("autodraft-saved", {
+      detail: { 
+        type: "Tata Letak Dashboard", 
+        timestamp: new Date().toLocaleTimeString("id-ID", { hour: '2-digit', minute: '2-digit', second: '2-digit' }) 
+      }
+    }));
+  };
+
+  const moveItem = (index: number, direction: "up" | "down") => {
+    const targetIndex = direction === "up" ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= dashboardOrder.length) return;
+
+    const newOrder = [...dashboardOrder];
+    const [item] = newOrder.splice(index, 1);
+    newOrder.splice(targetIndex, 0, item);
+
+    setDashboardOrder(newOrder);
+    localStorage.setItem("dashboard_component_order", JSON.stringify(newOrder));
+
+    window.dispatchEvent(new CustomEvent("autodraft-saved", {
+      detail: { 
+        type: "Tata Letak Dashboard", 
+        timestamp: new Date().toLocaleTimeString("id-ID", { hour: '2-digit', minute: '2-digit', second: '2-digit' }) 
+      }
+    }));
+  };
+
+  // Sync state
+  const [syncing, setSyncing] = useState(false);
 
   // Load calendar events dynamically when tab changes or on boot
   useEffect(() => {
@@ -409,8 +515,9 @@ export default function App() {
     }
   };
 
-  // Update a document in state locally
-  const handleUpdateDoc = (docId: string, updatedFields: any) => {
+  // Update a document in state locally and persist to DB/localStorage
+  const handleUpdateDoc = async (docId: string, updatedFields: any) => {
+    // 1. Update local states instantly
     setHistoryDocs(prev => prev.map(d => {
       if (d.id === docId) {
         const isFieldsObject = updatedFields && typeof updatedFields === "object" && (
@@ -443,6 +550,201 @@ export default function App() {
       }
       return prev;
     });
+
+    // 2. Persist to storage
+    const currentDoc = historyDocs.find(d => d.id === docId);
+    if (!currentDoc) return;
+
+    const isFieldsObject = updatedFields && typeof updatedFields === "object" && (
+      "content" in updatedFields || 
+      "driveUrl" in updatedFields || 
+      "driveSyncedAt" in updatedFields || 
+      "versions" in updatedFields
+    );
+    const dbUpdates = isFieldsObject ? updatedFields : { content: updatedFields };
+
+    if (user) {
+      try {
+        await updateGeneratedDocument(docId, dbUpdates);
+      } catch (err) {
+        console.error("Failed to update doc in Firestore:", err);
+      }
+    } else {
+      // Save offline
+      const offlineDocs = localStorage.getItem("offline_documents");
+      if (offlineDocs) {
+        try {
+          const parsed = JSON.parse(offlineDocs);
+          const updated = parsed.map((d: any) => {
+            if (d.id === docId) {
+              return { ...d, ...dbUpdates };
+            }
+            return d;
+          });
+          localStorage.setItem("offline_documents", JSON.stringify(updated));
+        } catch (e) {
+          console.error("Error saving offline updates:", e);
+        }
+      }
+    }
+  };
+
+  // --- TUJUAN PEMBELAJARAN (TP) MANAGEMENT ---
+  const handleUpdateTP = async (code: string, updatedFields: Partial<LearningObjective>) => {
+    const updatedTPs = analyzedTPs.map(t => {
+      if (t.kode === code) {
+        return { ...t, ...updatedFields };
+      }
+      return t;
+    });
+    setAnalyzedTPs(updatedTPs);
+
+    const cpAnalysisDoc = historyDocs.find(d => d.type === DocumentType.ANALISIS_CP);
+    if (cpAnalysisDoc) {
+      await handleUpdateDoc(cpAnalysisDoc.id, {
+        ...cpAnalysisDoc.content,
+        daftarTP: updatedTPs
+      });
+    }
+  };
+
+  const handleAddTP = async (newTp: LearningObjective) => {
+    const updatedTPs = [...analyzedTPs, newTp];
+    setAnalyzedTPs(updatedTPs);
+
+    const cpAnalysisDoc = historyDocs.find(d => d.type === DocumentType.ANALISIS_CP);
+    if (cpAnalysisDoc) {
+      await handleUpdateDoc(cpAnalysisDoc.id, {
+        ...cpAnalysisDoc.content,
+        daftarTP: updatedTPs
+      });
+    } else {
+      // Create a new offline ANALYSIS_CP doc if it doesn't exist
+      const payload = {
+        type: DocumentType.ANALISIS_CP,
+        title: `Analisis Capaian Pembelajaran: ${context.cp.mapel || "Umum"}`,
+        content: {
+          mapel: context.cp.mapel || "Umum",
+          fase: context.cp.fase || "Fase B (Kelas 3-4)",
+          daftarTP: updatedTPs
+        },
+        context,
+      };
+
+      if (user) {
+        const docId = await saveGeneratedDocument(user.uid, payload);
+        await loadHistory(user.uid);
+      } else {
+        const docId = `offline_${Date.now()}`;
+        const newDoc: GeneratedDocument = {
+          id: docId,
+          userId: "offline",
+          createdAt: new Date().toISOString(),
+          ...payload
+        };
+        const updatedHistory = [newDoc, ...historyDocs];
+        setHistoryDocs(updatedHistory);
+        localStorage.setItem("offline_documents", JSON.stringify(updatedHistory));
+        setActiveDoc(newDoc);
+      }
+    }
+  };
+
+  const handleDeleteTP = async (code: string) => {
+    const updatedTPs = analyzedTPs.filter(t => t.kode !== code);
+    setAnalyzedTPs(updatedTPs);
+
+    const cpAnalysisDoc = historyDocs.find(d => d.type === DocumentType.ANALISIS_CP);
+    if (cpAnalysisDoc) {
+      await handleUpdateDoc(cpAnalysisDoc.id, {
+        ...cpAnalysisDoc.content,
+        daftarTP: updatedTPs
+      });
+    }
+  };
+
+  const handleSaveCustomDocument = async (type: DocumentType, title: string, content: any) => {
+    const payload = {
+      type,
+      title,
+      content,
+      context,
+    };
+
+    if (user) {
+      try {
+        const docId = await saveGeneratedDocument(user.uid, payload);
+        await loadHistory(user.uid);
+      } catch (err) {
+        console.error("Gagal menyimpan dokumen kustom ke cloud:", err);
+      }
+    } else {
+      const docId = `offline_${Date.now()}`;
+      const newDoc: GeneratedDocument = {
+        id: docId,
+        userId: "offline",
+        createdAt: new Date().toISOString(),
+        ...payload
+      };
+      const updatedHistory = [newDoc, ...historyDocs];
+      setHistoryDocs(updatedHistory);
+      localStorage.setItem("offline_documents", JSON.stringify(updatedHistory));
+      setActiveDoc(newDoc);
+    }
+    setActiveTab("VIEWER");
+  };
+
+  const handleSyncOfflineDataToCloud = async () => {
+    if (!user) {
+      const confirmLogin = confirm("Anda perlu masuk menggunakan akun Google terlebih dahulu untuk mensinkronisasikan draf dokumen offline ke cloud. Lanjutkan masuk?");
+      if (confirmLogin) {
+        await handleGoogleSignIn();
+      }
+      return;
+    }
+
+    setSyncing(true);
+    try {
+      const offlineDocsStr = localStorage.getItem("offline_documents");
+      if (!offlineDocsStr) {
+        alert("Tidak ada draf dokumen offline yang ditemukan untuk disinkronkan.");
+        setSyncing(false);
+        return;
+      }
+
+      const offlineDocs: GeneratedDocument[] = JSON.parse(offlineDocsStr);
+      if (offlineDocs.length === 0) {
+        alert("Tidak ada draf dokumen offline yang ditemukan untuk disinkronkan.");
+        setSyncing(false);
+        return;
+      }
+
+      let count = 0;
+      for (const doc of offlineDocs) {
+        const payload = {
+          type: doc.type,
+          title: doc.title,
+          content: doc.content,
+          context: doc.context || context,
+          isTemplate: doc.isTemplate || false
+        };
+        await saveGeneratedDocument(user.uid, payload);
+        count++;
+      }
+
+      // Clear local storage offline documents after sync
+      localStorage.removeItem("offline_documents");
+      
+      // Reload history from cloud
+      await loadHistory(user.uid);
+      
+      alert(`Berhasil mensinkronisasikan ${count} draf dokumen offline ke cloud database Firestore!`);
+    } catch (e) {
+      console.error("Sync failed:", e);
+      alert("Gagal melakukan sinkronisasi data ke cloud. Silakan coba beberapa saat lagi.");
+    } finally {
+      setSyncing(false);
+    }
   };
 
   // Save custom template locally or to firestore
@@ -497,6 +799,10 @@ export default function App() {
       let prompt = "";
       let systemInstruction = "";
       let title = "";
+
+      const calendarEventsContext = academicEvents && academicEvents.length > 0
+        ? academicEvents.map(e => `- Tanggal ${e.date} (${e.category}): ${e.title} - ${e.description}`).join("\n")
+        : "Tidak ada agenda khusus di Kalender Pendidikan.";
 
       switch (type) {
         case DocumentType.ANALISIS_CP:
@@ -571,20 +877,23 @@ Karakteristik Siswa: ${characteristicsToUse}`;
 
         case DocumentType.PROTA:
           title = `Program Tahunan: ${context.cp.mapel}`;
-          systemInstruction = `Susunlah Program Tahunan (Prota) dari daftar Tujuan Pembelajaran (TP) yang diberikan, dipetakan secara adil ke semester 1 dan semester 2 sepanjang tahun ajaran ${context.tahunAjaran.tahun}. Kembalikan HANYA JSON berstruktur:
+          systemInstruction = `Susunlah Program Tahunan (Prota) dari daftar Tujuan Pembelajaran (TP) yang diberikan, dipetakan secara adil ke semester 1 dan semester 2 sepanjang tahun ajaran ${context.tahunAjaran.tahun}. Perhatikan hari libur dan agenda penting sekolah dari Kalender Pendidikan yang diberikan untuk menuliskan "keterangan" penyesuaian waktu yang logis. Kembalikan HANYA JSON berstruktur:
 {
   "tahunAjaran": "${context.tahunAjaran.tahun}",
   "daftarProta": [
-    { "semester": 1, "elemen": "Membaca", "tpCode": "TP01", "tpDescription": "Deskripsi TP", "jp": 4, "keterangan": "Dilaksanakan di awal Juli" }
+    { "semester": 1, "elemen": "Membaca", "tpCode": "TP01", "tpDescription": "Deskripsi TP", "jp": 4, "keterangan": "Dilaksanakan di awal Juli, dikurangi 2 JP karena libur nasional" }
   ]
 }`;
           prompt = `Daftar TP yang harus disusun Prota:
-${analyzedTPs.map(t => `- [${t.kode}] (${t.elemen}): ${t.rumusan} (JP: ${t.jp})`).join("\n")}`;
+${analyzedTPs.map(t => `- [${t.kode}] (${t.elemen}): ${t.rumusan} (JP: ${t.jp})`).join("\n")}
+
+Daftar Agenda Penting Sekolah (Kalender Pendidikan):
+${calendarEventsContext}`;
           break;
 
         case DocumentType.PROSEM:
           title = `Program Semester: ${context.cp.mapel} - ${context.tahunAjaran.semester}`;
-          systemInstruction = `Susunlah Program Semester (Prosem) berdasarkan daftar Tujuan Pembelajaran (TP) dan alokasi JP. Petakan pelaksanaan mingguan (rentang minggu 1 s.d ${context.tahunAjaran.mingguEfektif}) secara logis. Kembalikan HANYA JSON berstruktur:
+          systemInstruction = `Susunlah Program Semester (Prosem) berdasarkan daftar Tujuan Pembelajaran (TP) dan alokasi JP. Petakan pelaksanaan mingguan (rentang minggu 1 s.d ${context.tahunAjaran.mingguEfektif}) secara logis. Perhatikan minggu-minggu tidak efektif seperti masa libur atau ujian dari Kalender Pendidikan yang diberikan agar tidak menaruh jam pelajaran (JP) mengajar aktif pada minggu tidak efektif tersebut. Kembalikan HANYA JSON berstruktur:
 {
   "semester": "${context.tahunAjaran.semester}",
   "daftarProsem": [
@@ -592,7 +901,10 @@ ${analyzedTPs.map(t => `- [${t.kode}] (${t.elemen}): ${t.rumusan} (JP: ${t.jp})`
   ]
 }`;
           prompt = `Daftar TP untuk semester aktif (${context.tahunAjaran.mingguEfektif} minggu efektif):
-${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan} (JP: ${t.jp})`).join("\n")}`;
+${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan} (JP: ${t.jp})`).join("\n")}
+
+Daftar Agenda Penting Sekolah (Kalender Pendidikan):
+${calendarEventsContext}`;
           break;
 
         case DocumentType.KKTP:
@@ -646,14 +958,70 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan} (JP: ${t.jp})`).join("\n")}`;
 
         case DocumentType.JURNAL_HARIAN:
           title = `Jurnal Harian Mengajar: ${context.cp.mapel}`;
-          systemInstruction = `Susun Jurnal Harian Mengajar Guru selama 1 bulan berdasarkan daftar TP yang diberikan. Deskripsikan aktivitas pembelajaran, pencapaian serta hambatan dan solusi. Kembalikan HANYA JSON:
+          systemInstruction = `Susun Jurnal Harian Mengajar Guru selama 1 bulan berdasarkan daftar TP yang diberikan. Deskripsikan aktivitas pembelajaran, pencapaian serta hambatan dan solusi. Jika ada tanggal penting (seperti hari libur, ujian, atau rapat) di Kalender Pendidikan yang bertepatan dengan jadwal hari kerja, isilah jurnal untuk tanggal tersebut secara otomatis sebagai 'HARI LIBUR' atau 'MASA UJIAN' sesuai keterangannya secara administratif dan realistis. Kembalikan HANYA JSON:
 {
   "daftarJurnal": [
     { "hariTanggal": "Senin, 13 Juli 2026", "elemen": "Membaca", "tpCode": "TP01", "kegiatanAktual": "Guru membacakan nyaring cerita fiksi mini, dilanjutkan diskusi bersama.", "pencapaian": "90% siswa lancar menjawab kuis pemahaman", "hambatanSolusi": "2 siswa masih membaca terbata-bata. Diberi bimbingan khusus." }
   ]
 }`;
           prompt = `Daftar TP yang harus dimasukkan ke jurnal harian:
-${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
+${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}
+
+Daftar Agenda Penting Sekolah (Kalender Pendidikan) untuk pengisian hari non-efektif secara otomatis:
+${calendarEventsContext}`;
+          break;
+
+        case DocumentType.SURAT_EDARAN:
+          title = `Surat Edaran Wali Murid: ${context.sekolah.nama}`;
+          systemInstruction = `Anda adalah asisten administrasi sekolah dasar di Indonesia yang bertugas menyusun Surat Edaran Resmi Wali Murid. Surat harus sangat formal, menggunakan bahasa Indonesia baku yang sopan dan lugas, memuat KOP surat formal sekolah, nomor surat, perihal pemberitahuan agenda sekolah, rincian hari libur atau jadwal ujian yang relevan dari Kalender Pendidikan, dan ditandatangani oleh Kepala Sekolah. Kembalikan HANYA data JSON terstruktur sesuai schema berikut tanpa tambahan tulisan markdown lainnya:
+{
+  "namaSekolah": "${context.sekolah.nama || "SD NEGERI INDONESIA"}",
+  "alamatSekolah": "${context.sekolah.alamat || "Jl. Raya Sekolah No. 1, Jakarta"}",
+  "nomorSurat": "012/SE/SDN/VII/2026",
+  "lampiran": "-",
+  "perihal": "Pemberitahuan Kegiatan Akademik & Hari Libur Sekolah",
+  "tempatTanggalSurat": "Jakarta, ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}",
+  "kelas": "${context.guru.kelas || "IV"}",
+  "pembukaSurat": "Sehubungan dengan pelaksanaan kegiatan akademik tahun ajaran berjalan, kami pihak sekolah ingin menyampaikan pemberitahuan mengenai agenda penting sekolah yang akan berlangsung dalam waktu dekat agar Bapak/Ibu dapat mempersiapkan bimbingan belajar siswa di rumah.",
+  "daftarAgenda": [
+    { "tanggal": "16 Juli 2026", "namaAgenda": "Libur Tahun Baru Islam 1448 H", "keterangan": "Sekolah diliburkan, siswa belajar mandiri di rumah." }
+  ],
+  "isiSurat": "Kami menghimbau kepada Bapak/Ibu Wali Murid untuk senantiasa mengawasi dan mendampingi putra-putrinya selama masa libur maupun persiapan ujian agar kualitas belajar tetap terjaga.",
+  "penutupSurat": "Demikian surat pemberitahuan ini kami sampaikan. Atas perhatian, dukungan, dan kerja sama Bapak/Ibu Wali Murid, kami ucapkan terima kasih.",
+  "namaKepalaSekolah": "${context.sekolah.kepalaSekolah || "Dr. H. Ahmad Fauzi, M.Pd."}",
+  "nipKepalaSekolah": "19750812 200212 1 002"
+}`;
+          prompt = `Buatlah Surat Edaran Wali Murid resmi untuk ${context.sekolah.nama || "Sekolah Dasar"} kelas ${context.guru.kelas || "IV"}. Susun detail pengumuman yang mengintegrasikan agenda Kalender Pendidikan berikut:
+${calendarEventsContext}`;
+          break;
+
+        case DocumentType.UNDANGAN_RAPAT:
+          title = `Surat Undangan Rapat: ${context.sekolah.nama}`;
+          systemInstruction = `Anda adalah asisten administrasi sekolah dasar di Indonesia yang bertugas menyusun Surat Undangan Rapat Koordinasi Dewan Guru / Komite Sekolah. Surat harus sangat formal, menggunakan bahasa Indonesia baku yang sopan dan lugas, memuat KOP surat formal sekolah, nomor surat, perihal undangan rapat, detail rincian waktu, tempat, serta agenda rapat yang diambil dari agenda rapat Kalender Pendidikan, daftar pembahasan rapat yang relevan, dan ditandatangani oleh Kepala Sekolah. Kembalikan HANYA data JSON terstruktur sesuai schema berikut tanpa tambahan tulisan markdown lainnya:
+{
+  "namaSekolah": "${context.sekolah.nama || "SD NEGERI INDONESIA"}",
+  "alamatSekolah": "${context.sekolah.alamat || "Jl. Raya Sekolah No. 1, Jakarta"}",
+  "nomorSurat": "043/UND/SDN/VII/2026",
+  "lampiran": "-",
+  "perihal": "Undangan Rapat Koordinasi Dewan Guru",
+  "tempatTanggalSurat": "Jakarta, ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}",
+  "pembukaSurat": "Dalam rangka meningkatkan koordinasi pelaksanaan kurikulum dan mempersiapkan evaluasi agenda sekolah mendatang, kami mengundang Bapak/Ibu Guru serta Staf TU untuk menghadiri rapat koordinasi sekolah.",
+  "tanggalRapat": "Senin, 13 Juli 2026",
+  "waktuRapat": "09.00 - 12.00 WIB",
+  "tempatRapat": "Ruang Guru / Aula Sekolah",
+  "agendaRapat": "Rapat Koordinasi Persiapan Pembelajaran",
+  "detailPembahasan": [
+    "Penyusunan Alur Tujuan Pembelajaran",
+    "Pemanfaatan media ajar berbasis teknologi",
+    "Persiapan evaluasi tengah semester"
+  ],
+  "isiSurat": "Mengingat pentingnya koordinasi perihal agenda tersebut demi kelancaran kegiatan belajar mengajar kita bersama, kami mengharapkan kehadiran Bapak/Ibu tepat pada waktu yang telah ditentukan.",
+  "penutupSurat": "Demikian undangan ini kami sampaikan. Atas perhatian, komitmen, dan kehadiran Bapak/Ibu, kami ucapkan terima kasih.",
+  "namaKepalaSekolah": "${context.sekolah.kepalaSekolah || "Dr. H. Ahmad Fauzi, M.Pd."}",
+  "nipKepalaSekolah": "19750812 200212 1 002"
+}`;
+          prompt = `Buatlah Surat Undangan Rapat Dewan Guru resmi untuk ${context.sekolah.nama || "Sekolah Dasar"}. Tarik dan koordinasikan informasi agenda dari Kalender Pendidikan berikut:
+${calendarEventsContext}`;
           break;
       }
 
@@ -711,6 +1079,159 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
     } catch (err: any) {
       console.error(err);
       alert(`Terjadi kesalahan saat memicu AI: ${err.message || "Pastikan format input benar."}`);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleBatchGenerate = async (options: {
+    tpCodes: string[];
+    templateId: string;
+    customCharacteristics: string;
+    alokasiWaktu: string;
+    onProgress: (tpCode: string, status: "waiting" | "processing" | "success" | "error") => void;
+  }) => {
+    const { tpCodes, templateId, customCharacteristics, alokasiWaktu, onProgress } = options;
+
+    if (!context.sekolah.nama || !context.guru.nama || !context.cp.teksCP) {
+      alert("Mohon lengkapi Profil Sesi dan Capaian Pembelajaran (CP) terlebih dahulu sebelum memicu AI.");
+      setActiveTab("PROFILE");
+      return;
+    }
+
+    setGenerating(true);
+    try {
+      const createdDocs: GeneratedDocument[] = [];
+
+      for (let i = 0; i < tpCodes.length; i++) {
+        const tpCode = tpCodes[i];
+        onProgress(tpCode, "processing");
+
+        try {
+          // Prepare system instruction & prompt for this specific TP
+          const targetTP = analyzedTPs.find(t => t.kode === tpCode);
+          if (!targetTP) {
+            throw new Error(`TP ${tpCode} tidak ditemukan di daftar analisis.`);
+          }
+
+          const title = `Modul Ajar: ${targetTP.rumusan}`;
+          
+          let formatInstruction = "";
+          if (templateId === "standar") {
+            formatInstruction = "Gunakan format 'Pembelajaran Klasik / Ekspositori' yang terstruktur secara runtut dengan penyampaian materi, demonstrasi guru, latihan terbimbing, dan mandiri.";
+          } else if (templateId === "praktik") {
+            formatInstruction = "Gunakan format 'Praktik Lapangan / Eksperiensial (Experiential Learning)' yang berfokus pada kegiatan di luar kelas (outdoor) atau praktik langsung, observasi fisik, pencatatan data riil di lapangan, serta refleksi kritis atas pengalaman tersebut.";
+          } else if (templateId === "inkuiri") {
+            formatInstruction = "Gunakan format 'Proyek Berbasis Inkuiri (Inquiry-Based Learning)' di mana siswa merumuskan pertanyaan penyelidikan kelompok, melakukan riset/investigasi mandiri, menciptakan produk/karya nyata sederhana, dan mempresentasikannya di depan kelas.";
+          } else if (templateId === "diferensiasi") {
+            formatInstruction = "Gunakan format 'Pembelajaran Diferensiasi (Differentiated Instruction)' di mana kegiatan inti membagi siswa berdasarkan profil gaya belajar (Visual, Auditori, Kinestetik) atau tingkat kesiapan kognitif siswa, dengan instruksi aktivitas spesifik untuk masing-masing kelompok.";
+          }
+
+          const calendarEventsContext = academicEvents && academicEvents.length > 0
+            ? academicEvents.map(e => `- Tanggal ${e.date} (${e.category}): ${e.title} - ${e.description}`).join("\n")
+            : "Tidak ada agenda khusus di Kalender Pendidikan.";
+
+          const systemInstruction = `Anda adalah asisten penyusun Modul Ajar untuk guru SD di Indonesia, mengikuti pendekatan Pembelajaran Mendalam (deep learning approach) dari Kemdikdasmen dengan tiga dimensi: memahami, mengaplikasi, merefleksi. 
+Pendekatan Desain Sesi: ${formatInstruction}
+Susun Modul Ajar dengan komponen: identitas, tujuan pembelajaran, pemahaman bermakna, pertanyaan pemantik, kegiatan pembelajaran (pembuka-inti-penutup) yang mencerminkan tiga dimensi di atas dan gaya format pembelajaran yang dipilih secara detail, serta asesmen formatif. Kembalikan HANYA data JSON terstruktur sesuai schema:
+{
+  "identitas": {
+    "sekolah": "${context.sekolah.nama}",
+    "guru": "${context.guru.nama}",
+    "kelas": "${context.guru.kelas}",
+    "mapel": "${context.cp.mapel}",
+    "alokasiWaktu": "${alokasiWaktu}"
+  },
+  "tujuanPembelajaran": ["Siswa mampu ..."],
+  "pemahamanBermakna": ["Memahami konsep ..."],
+  "pertanyaanPemantik": ["Bagaimana cara ..."],
+  "langkahKegiatan": {
+    "pembuka": ["Guru memberikan salam...", "Apersepsi..."],
+    "inti": {
+      "memahami": ["Siswa mengamati...", "Guru menjelaskan konsep dasar..."],
+      "mengaplikasi": ["Siswa mempraktikkan...", "Kerja kelompok membuat draf..."],
+      "merefleksi": ["Siswa menceritakan kembali...", "Menulis jurnal belajar singkat..."]
+    },
+    "penutup": ["Refleksi akhir pertemuan...", "Guru mengakhiri sesi..."]
+  },
+  "asesmenFormatif": {
+    "metode": "Kinerja dan Observasi",
+    "instrumen": "Lembar Penilaian",
+    "rubrikSingkat": "Sangat Baik, Baik, Cukup"
+  }
+}`;
+          const prompt = `Susunlah Modul Ajar Pembelajaran Mendalam berbasis:
+Tujuan Pembelajaran (TP): ${targetTP.rumusan}
+Karakteristik Siswa: ${customCharacteristics}`;
+
+          // API Call to full-stack Express backend
+          const response = await fetch("/api/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              prompt,
+              systemInstruction,
+              responseMimeType: "application/json"
+            })
+          });
+
+          if (!response.ok) {
+            throw new Error("Gagal memperoleh draf dokumen dari asisten AI.");
+          }
+
+          const resData = await response.json();
+          const parsedText = resData.text;
+          const parsedJSON = JSON.parse(parsedText);
+
+          // Save document payload
+          const payload = {
+            type: DocumentType.MODUL_AJAR,
+            title,
+            content: parsedJSON,
+            context,
+          };
+
+          if (user) {
+            // Cloud Save
+            const docId = await saveGeneratedDocument(user.uid, payload);
+            await loadHistory(user.uid);
+            const createdDoc = historyDocs.find(d => d.id === docId) || { id: docId, userId: user.uid, createdAt: new Date().toISOString(), ...payload };
+            createdDocs.push(createdDoc as GeneratedDocument);
+          } else {
+            // Local Save
+            const docId = `offline_${Date.now()}_${i}`;
+            const newDoc: GeneratedDocument = {
+              id: docId,
+              userId: "offline",
+              createdAt: new Date().toISOString(),
+              ...payload
+            };
+            createdDocs.push(newDoc);
+          }
+
+          onProgress(tpCode, "success");
+        } catch (err) {
+          console.error(`Gagal menyusun TP ${tpCode}:`, err);
+          onProgress(tpCode, "error");
+        }
+      }
+
+      // If we are offline/local, update the state and localStorage with all newly created docs at once
+      if (!user && createdDocs.length > 0) {
+        setHistoryDocs(prev => {
+          const updated = [...createdDocs, ...prev];
+          localStorage.setItem("offline_documents", JSON.stringify(updated));
+          return updated;
+        });
+      }
+
+      // Set the last successfully generated document as active and display it
+      const lastSuccessDoc = createdDocs[createdDocs.length - 1];
+      if (lastSuccessDoc) {
+        setActiveDoc(lastSuccessDoc);
+        // Direct user to document viewer
+        setActiveTab("VIEWER");
+      }
     } finally {
       setGenerating(false);
     }
@@ -795,7 +1316,8 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
                   <span>Dashboard & Analitik</span>
                 </button>
 
-                <button
+                 <button
+                  id="sidebar-btn-profile"
                   onClick={() => setActiveTab("PROFILE")}
                   className={`w-full text-left px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-3 transition cursor-pointer ${
                     activeTab === "PROFILE" 
@@ -808,6 +1330,7 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
                 </button>
 
                 <button
+                  id="sidebar-btn-cp"
                   onClick={() => setActiveTab("CP_TEXT")}
                   className={`w-full text-left px-4 py-3 rounded-2xl text-xs font-bold flex items-center gap-3 transition cursor-pointer ${
                     activeTab === "CP_TEXT" 
@@ -827,6 +1350,7 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
               
               <div className="space-y-1">
                 <button
+                  id="sidebar-btn-generator"
                   onClick={() => setActiveTab("MODUL_GENERATOR")}
                   className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2.5 transition cursor-pointer ${
                     activeTab === "MODUL_GENERATOR" 
@@ -839,6 +1363,7 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
                 </button>
 
                 <button
+                  id="sidebar-btn-analisis-cp"
                   onClick={() => handleGenerate(DocumentType.ANALISIS_CP)}
                   disabled={generating}
                   className="w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-between group transition cursor-pointer"
@@ -864,18 +1389,65 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
                       Lakukan "Analisis CP" terlebih dahulu untuk memecah Capaian menjadi Tujuan Pembelajaran (TP).
                     </div>
                   ) : (
-                    <div className="space-y-2">
-                      <div>
-                        <label className="text-[10px] text-gray-500 block mb-1">Pilih Target TP:</label>
-                        <select
-                          className="text-[10px] bg-white border border-slate-200 rounded-lg p-1.5 w-full outline-none focus:ring-1 focus:ring-indigo-500 text-slate-700"
-                          value={selectedTPCode}
-                          onChange={(e) => setSelectedTPCode(e.target.value)}
-                        >
-                          {analyzedTPs.map(t => (
-                            <option key={t.kode} value={t.kode}>{t.kode}: {t.rumusan.substring(0, 32)}...</option>
-                          ))}
-                        </select>
+                    <div className="space-y-2.5">
+                      <div className="space-y-1">
+                        <label className="text-[10px] text-gray-500 block">Pilih Target TP:</label>
+                        <TPDropdown
+                          analyzedTPs={analyzedTPs}
+                          selectedTPCode={selectedTPCode}
+                          onSelectTPCode={setSelectedTPCode}
+                          onUpdateTP={handleUpdateTP}
+                          onAddTP={handleAddTP}
+                          onDeleteTP={handleDeleteTP}
+                          sidebarMode={true}
+                        />
+                      </div>
+
+                      {/* Visual active TP target tags with delete options */}
+                      <div className="pt-2 border-t border-slate-200/50 dark:border-slate-800/40 space-y-1">
+                        <span className="text-[9px] font-extrabold uppercase text-slate-400 block tracking-wider">
+                          Pool Target TP ({analyzedTPs.length}):
+                        </span>
+                        <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto custom-scrollbar pr-1 py-1">
+                          {analyzedTPs.map(t => {
+                            const isSelected = selectedTPCode === t.kode;
+                            return (
+                              <div
+                                key={t.kode}
+                                className={`text-[9px] px-1.5 py-0.5 rounded-lg flex items-center gap-1 border transition ${
+                                  isSelected
+                                    ? "bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-900/60 font-bold"
+                                    : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700"
+                                }`}
+                              >
+                                <span 
+                                  className="cursor-pointer max-w-[100px] truncate" 
+                                  onClick={() => setSelectedTPCode(t.kode)}
+                                  title={`Pilih [${t.kode}] sebagai target aktif: ${t.rumusan}`}
+                                >
+                                  {t.kode}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (confirm(`Apakah Anda yakin ingin membatalkan/menghapus Tujuan Pembelajaran [${t.kode}] dari draf?`)) {
+                                      handleDeleteTP(t.kode);
+                                      if (selectedTPCode === t.kode) {
+                                        const remaining = analyzedTPs.filter(x => x.kode !== t.kode);
+                                        setSelectedTPCode(remaining.length > 0 ? remaining[0].kode : "");
+                                      }
+                                    }
+                                  }}
+                                  className="text-slate-400 hover:text-red-500 font-bold transition ml-0.5 cursor-pointer"
+                                  title="Batalkan (Hapus) TP ini"
+                                >
+                                  <X className="w-2.5 h-2.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
 
                       <button
@@ -992,6 +1564,30 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
               
               <div className="space-y-1">
                 <button
+                  onClick={() => setActiveTab("ABSENSI")}
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2.5 transition cursor-pointer ${
+                    activeTab === "ABSENSI" 
+                      ? "bg-indigo-50 text-indigo-700 shadow-sm border-l-4 border-indigo-600 pl-3" 
+                      : "hover:bg-slate-50 text-slate-600 hover:text-slate-950"
+                  }`}
+                >
+                  <QrCode className="w-4.5 h-4.5 text-indigo-600" />
+                  <span>Presensi Barcode Siswa</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab("GENERATOR_SOAL_MATERI")}
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2.5 transition cursor-pointer ${
+                    activeTab === "GENERATOR_SOAL_MATERI" 
+                      ? "bg-indigo-50 text-indigo-700 shadow-sm border-l-4 border-indigo-600 pl-3" 
+                      : "hover:bg-slate-50 text-slate-600 hover:text-slate-950"
+                  }`}
+                >
+                  <Brain className="w-4.5 h-4.5 text-indigo-600 animate-pulse" />
+                  <span>Generator Soal & Materi</span>
+                </button>
+
+                <button
                   onClick={() => setActiveTab("REPORTS")}
                   className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2.5 transition cursor-pointer ${
                     activeTab === "REPORTS" 
@@ -1026,26 +1622,95 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
                   <Calendar className="w-4.5 h-4.5 text-purple-500" />
                   <span>Kalender Akademik</span>
                 </button>
+
+                <button
+                  onClick={() => setActiveTab("ADMIN_CATEGORIES")}
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2.5 transition cursor-pointer ${
+                    activeTab === "ADMIN_CATEGORIES" 
+                      ? "bg-indigo-50 text-indigo-700 shadow-sm border-l-4 border-indigo-600 pl-3" 
+                      : "hover:bg-slate-50 text-slate-600 hover:text-slate-950"
+                  }`}
+                >
+                  <ClipboardList className="w-4.5 h-4.5 text-indigo-600" />
+                  <span>Kategori Administrasi</span>
+                </button>
               </div>
             </div>
 
           </div>
 
           {/* Quick link or Footer in sidebar */}
-          <div className="pt-6 border-t border-slate-100 space-y-3">
+          <div className="pt-6 border-t border-slate-100 dark:border-slate-800/80 space-y-4">
             {activeDoc && (
               <button
                 onClick={() => setActiveTab("VIEWER")}
-                className="w-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-bold py-2.5 rounded-xl flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <Layout className="w-4 h-4 text-slate-400" />
                 Buka Dokumen Aktif
               </button>
             )}
-            
-            <div className="text-[10px] text-slate-400 text-center">
-              Storage: Offline Local / Cloud Auth
-            </div>
+
+            {/* Storage Status and Sync panel */}
+            {user ? (
+              <div className="bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/40 rounded-2xl p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-2 w-2 relative">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                  </span>
+                  <span className="font-extrabold text-emerald-800 dark:text-emerald-400 uppercase tracking-wider text-[9px]">
+                    Cloud Firestore Aktif
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed font-semibold">
+                  Semua draf dokumen Anda tersimpan aman secara langsung di cloud database.
+                </p>
+                {/* Checking for legacy offline documents in localStorage to offer syncing */}
+                {(() => {
+                  try {
+                    const offlineDocs = localStorage.getItem("offline_documents");
+                    const hasOfflineDocs = offlineDocs && JSON.parse(offlineDocs).length > 0;
+                    if (hasOfflineDocs) {
+                      return (
+                        <button
+                          onClick={handleSyncOfflineDataToCloud}
+                          disabled={syncing}
+                          className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[10px] py-2 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition shadow-sm"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
+                          <span>{syncing ? "Sinkronisasi..." : "Sinkronkan Sisa Data Lokal"}</span>
+                        </button>
+                      );
+                    }
+                  } catch (e) {}
+                  return null;
+                })()}
+              </div>
+            ) : (
+              <div className="bg-amber-50/60 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/40 rounded-2xl p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-2 w-2 relative">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+                  </span>
+                  <span className="font-extrabold text-amber-800 dark:text-amber-400 uppercase tracking-wider text-[9px]">
+                    Penyimpanan Lokal Aktif
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed font-semibold">
+                  Draf dokumen disimpan di browser secara offline. Masuk untuk mengaktifkan cloud database.
+                </p>
+                <button
+                  onClick={handleSyncOfflineDataToCloud}
+                  disabled={syncing}
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[10px] py-2 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition shadow-sm"
+                >
+                  <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
+                  <span>{syncing ? "Sinkronisasi..." : "Sinkronkan ke Cloud"}</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
         </motion.aside>
@@ -1053,7 +1718,11 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
       </AnimatePresence>
 
       {/* Main Content Area - Bento Layout */}
-      <main className={`flex-1 flex flex-col overflow-y-auto transition-all duration-300 ${isFocusMode ? "p-0 md:p-4 bg-white dark:bg-slate-900" : "p-4 md:p-8"}`}>
+      <motion.main 
+        layout
+        transition={{ type: "spring", stiffness: 300, damping: 32 }}
+        className={`flex-1 flex flex-col overflow-y-auto ${isFocusMode ? "p-0 md:p-4 bg-white dark:bg-slate-900" : "p-4 md:p-8"}`}
+      >
         
         {/* Top Header */}
         {!isFocusMode && (
@@ -1254,41 +1923,137 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
               <div id="bento-active-workspace">
                 {activeTab === "DASHBOARD" && (
                   <div className="space-y-6">
-                    {/* Welcome bento header card */}
-                    <div className="bg-gradient-to-r from-indigo-50 to-purple-50 rounded-3xl p-6 border border-indigo-100 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
-                      <div className="space-y-1">
-                        <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
-                          Selamat Datang, {context.guru.nama || "Bapak/Ibu Guru"}!
-                        </h2>
-                        <p className="text-xs text-slate-500">
-                          {context.sekolah.nama 
-                            ? `Mengelola administrasi mengajar cerdas untuk ${context.sekolah.nama}` 
-                            : "Mulai rancang administrasi kelas Kurikulum Merdeka Anda secara cerdas."}
+                    {/* Control Panel for Dashboard layout */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-slate-50 to-slate-100 dark:from-slate-900/60 dark:to-slate-900/40 border border-slate-200 dark:border-slate-800/80 rounded-3xl p-5 shadow-sm">
+                      <div className="space-y-1 text-left">
+                        <div className="flex items-center gap-2">
+                          <LayoutDashboard className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider">Personalisasi Tata Letak</h3>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed font-semibold">
+                          Urutkan prioritas komponen dashboard Anda dengan drag-and-drop (seret baris judul) atau gunakan tombol panah. Perubahan disimpan otomatis ke penyimpanan lokal.
                         </p>
                       </div>
-                      <div className="flex gap-2">
-                        <button 
-                          onClick={() => setActiveTab("PROFILE")}
-                          className="bg-white hover:bg-slate-50 text-indigo-700 border border-indigo-200 font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm transition cursor-pointer"
+                      <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                        <button
+                          onClick={() => {
+                            const defaultOrder = ["welcome", "checklist", "donut_chart", "heatmap"];
+                            setDashboardOrder(defaultOrder);
+                            localStorage.setItem("dashboard_component_order", JSON.stringify(defaultOrder));
+                            window.dispatchEvent(new CustomEvent("autodraft-saved", {
+                              detail: { type: "Tata Letak Dashboard (Reset)", timestamp: new Date().toLocaleTimeString("id-ID") }
+                            }));
+                          }}
+                          className="bg-white hover:bg-slate-50 text-slate-600 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 shadow-sm"
                         >
-                          Atur Profil Sesi
+                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                          <span>Reset Urutan</span>
                         </button>
                       </div>
                     </div>
 
-                    {/* Checklist Tugas Administrasi */}
-                    <AdminChecklist
-                      documents={historyDocs}
-                      analyzedTPsLength={analyzedTPs.length}
-                      onNavigateTab={setActiveTab}
-                      onSelectDocument={(doc) => {
-                        setActiveDoc(doc);
-                        setActiveTab("VIEWER");
-                      }}
-                    />
+                    <div className="space-y-6">
+                      {dashboardOrder.map((key, index) => {
+                        let componentToRender = null;
+                        let label = "";
 
-                    {/* Heatmap Beban Guru */}
-                    <BebanGuruHeatmap documents={historyDocs} />
+                        if (key === "welcome") {
+                          label = "Sapaan Guru & Profil Sesi";
+                          componentToRender = (
+                            <div className="bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-950/20 dark:to-purple-950/20 rounded-3xl p-6 border border-indigo-100 dark:border-indigo-950/40 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+                              <div className="space-y-1 text-left">
+                                <h2 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                                  Selamat Datang, {context.guru.nama || "Bapak/Ibu Guru"}!
+                                </h2>
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                  {context.sekolah.nama 
+                                    ? `Mengelola administrasi mengajar cerdas untuk ${context.sekolah.nama}` 
+                                    : "Mulai rancang administrasi kelas Kurikulum Merdeka Anda secara cerdas."}
+                                </p>
+                              </div>
+                              <div className="flex gap-2 shrink-0">
+                                <button 
+                                  onClick={() => setActiveTab("PROFILE")}
+                                  className="bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 dark:border-slate-700 text-indigo-700 dark:text-indigo-400 border border-indigo-200 font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm transition cursor-pointer"
+                                >
+                                  Atur Profil Sesi
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        } else if (key === "checklist") {
+                          label = "Checklist Tugas Administrasi";
+                          componentToRender = (
+                            <AdminChecklist
+                              documents={historyDocs}
+                              analyzedTPsLength={analyzedTPs.length}
+                              onNavigateTab={setActiveTab}
+                              onSelectDocument={(doc) => {
+                                setActiveDoc(doc);
+                                setActiveTab("VIEWER");
+                              }}
+                            />
+                          );
+                        } else if (key === "donut_chart") {
+                          label = "Donut Chart Visualisasi Elemen";
+                          componentToRender = (
+                            <VisualisasiElemenDonut analyzedTPs={analyzedTPs} />
+                          );
+                        } else if (key === "heatmap") {
+                          label = "Heatmap Beban Mengajar Guru";
+                          componentToRender = (
+                            <BebanGuruHeatmap documents={historyDocs} />
+                          );
+                        }
+
+                        if (!componentToRender) return null;
+
+                        return (
+                          <motion.div
+                            key={key}
+                            layout
+                            className="group relative bg-white dark:bg-slate-900 rounded-3xl border border-slate-150 dark:border-slate-800/80 shadow-sm overflow-hidden"
+                            draggable
+                            onDragStart={() => handleDragStart(index)}
+                            onDragOver={(e) => handleDragOver(e, index)}
+                            onDrop={(e) => handleDrop(e, index)}
+                          >
+                            {/* Draggable Header Bar on hover / persistent */}
+                            <div className="flex items-center justify-between px-5 py-2 bg-slate-50/50 dark:bg-slate-800/30 border-b border-slate-100 dark:border-slate-800/60 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-300 transition-colors duration-200">
+                              <div className="flex items-center gap-2 cursor-grab active:cursor-grabbing flex-1 select-none py-1.5">
+                                <GripVertical className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                                <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                                  {label}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  onClick={() => moveItem(index, "up")}
+                                  disabled={index === 0}
+                                  className={`p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-850 transition cursor-pointer ${index === 0 ? "opacity-30 cursor-not-allowed text-slate-300 dark:text-slate-700" : "text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"}`}
+                                  title="Pindahkan ke atas"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={() => moveItem(index, "down")}
+                                  disabled={index === dashboardOrder.length - 1}
+                                  className={`p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-850 transition cursor-pointer ${index === dashboardOrder.length - 1 ? "opacity-30 cursor-not-allowed text-slate-300 dark:text-slate-700" : "text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"}`}
+                                  title="Pindahkan ke bawah"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                            
+                            {/* Inner content of the widget */}
+                            <div className="p-1">
+                              {componentToRender}
+                            </div>
+                          </motion.div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -1317,6 +2082,9 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
                     analyzedTPs={analyzedTPs}
                     generating={generating}
                     onNavigateTab={setActiveTab}
+                    onUpdateTP={handleUpdateTP}
+                    onAddTP={handleAddTP}
+                    onDeleteTP={handleDeleteTP}
                     onGenerateModulAjar={({ tpCode, templateId, customCharacteristics, alokasiWaktu }) => {
                       handleGenerate(
                         DocumentType.MODUL_AJAR,
@@ -1326,6 +2094,7 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
                         alokasiWaktu
                       );
                     }}
+                    onGenerateBatchModulAjar={handleBatchGenerate}
                   />
                 )}
 
@@ -1342,6 +2111,20 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
                   />
                 )}
 
+                {activeTab === "ABSENSI" && (
+                  <AbsensiBarcode context={context} />
+                )}
+
+                {activeTab === "GENERATOR_SOAL_MATERI" && (
+                  <GeneratorSoalMateri 
+                    context={context}
+                    analyzedTPs={analyzedTPs}
+                    historyDocs={historyDocs}
+                    onSaveGeneratedDocument={handleSaveCustomDocument}
+                    onNavigateTab={setActiveTab}
+                  />
+                )}
+
                 {activeTab === "REPORTS" && (
                   <StudentReportForm context={context} />
                 )}
@@ -1354,6 +2137,16 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
                   <AcademicCalendar 
                     accessToken={accessToken}
                     onGoogleSignIn={handleGoogleSignIn}
+                  />
+                )}
+
+                {activeTab === "ADMIN_CATEGORIES" && (
+                  <AdminCategories
+                    events={academicEvents}
+                    analyzedTPsLength={analyzedTPs.length}
+                    onGenerateDocument={(type) => handleGenerate(type)}
+                    onNavigateTab={setActiveTab}
+                    generating={generating}
                   />
                 )}
               </div>
@@ -1402,7 +2195,7 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
           </AnimatePresence>
           
         </div>
-      </main>
+      </motion.main>
 
       {/* Automatic Jurnal Harian Alert Pop-up Modal */}
       <AnimatePresence>
@@ -1545,6 +2338,34 @@ ${analyzedTPs.map(t => `- [${t.kode}] ${t.rumusan}`).join("\n")}`;
           </div>
         )}
       </AnimatePresence>
+
+      {/* Floating Auto-Draft Toast Notification */}
+      <AnimatePresence>
+        {autodraftToast && autodraftToast.show && (
+          <motion.div
+            initial={{ opacity: 0, y: 50, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.95 }}
+            className="fixed bottom-6 right-6 bg-slate-900/95 dark:bg-slate-950/95 text-white border border-slate-800 rounded-2xl px-4 py-3.5 shadow-2xl z-50 flex items-center gap-3 max-w-sm backdrop-blur-md"
+          >
+            <div className="w-8 h-8 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-xl flex items-center justify-center shrink-0">
+              <RefreshCw className="w-4 h-4 animate-spin shrink-0" style={{ animationDuration: '3s' }} />
+            </div>
+            <div className="text-left min-w-0">
+              <span className="text-[10px] font-black uppercase text-indigo-400 tracking-wider">Auto-Drafting Aktif</span>
+              <p className="text-xs font-bold text-white truncate">Draf '{autodraftToast.type}' disimpan</p>
+              <span className="text-[9px] text-slate-400 font-semibold mt-0.5 block">Disimpan otomatis pukul {autodraftToast.timestamp}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Interactive Tour Guide for New Users */}
+      <AppTour 
+        activeTab={activeTab} 
+        setActiveTab={setActiveTab} 
+        analyzedTPsCount={analyzedTPs.length} 
+      />
     </div>
   );
 }

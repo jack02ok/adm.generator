@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@variant dark (&:where(.dark, .dark *));
+
 @media print {
   /* Hide all non-printable layout elements and controls */
   header,

@@ -992,9 +992,121 @@ ASESMEN FORMATIF:
         return renderPresensi(document.content);
       case DocumentType.JURNAL_HARIAN:
         return renderJurnalHarian(document.content);
+      case DocumentType.SURAT_EDARAN:
+        return renderSuratEdaran(document.content);
+      case DocumentType.UNDANGAN_RAPAT:
+        return renderUndanganRapat(document.content);
+      case DocumentType.SOAL_LATIHAN:
+        return renderSoalLatihan(document.content);
+      case DocumentType.MATERI_AJAR:
+        return renderMateriAjar(document.content);
       default:
         return <pre className="bg-slate-50 p-4 rounded-xl text-xs font-mono overflow-auto">{JSON.stringify(document.content, null, 2)}</pre>;
     }
+  };
+
+  const renderSoalLatihan = (c: any) => {
+    return (
+      <div className="space-y-6">
+        <div className="bg-slate-50 p-4 rounded-xl border border-gray-100 text-sm space-y-1.5 text-slate-700">
+          <div><strong>Fokus Pembelajaran:</strong> {c.materi || "Materi Umum"}</div>
+          <div><strong>Level Kognitif:</strong> {c.levelKognitif || "Campuran"}</div>
+        </div>
+
+        <div className="space-y-4">
+          {(c.soalList || []).map((item: any, idx: number) => (
+            <div key={idx} className="bg-white border border-gray-200 rounded-2xl p-4 space-y-3">
+              <div className="flex justify-between items-start gap-3">
+                <div className="flex gap-2">
+                  <span className="w-6 h-6 bg-slate-100 rounded-lg flex items-center justify-center text-xs font-black shrink-0">{item.nomor || idx + 1}</span>
+                  <p className="text-xs font-bold text-slate-800 leading-relaxed pt-0.5">{item.pertanyaan}</p>
+                </div>
+                <span className="bg-slate-100 text-slate-500 px-2 py-0.5 rounded text-[9px] font-bold uppercase shrink-0">{item.tipe || "Asesmen"}</span>
+              </div>
+
+              {item.pilihan && item.pilihan.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pl-8">
+                  {item.pilihan.map((p: string, pIdx: number) => {
+                    const letter = String.fromCharCode(65 + pIdx);
+                    return (
+                      <div key={pIdx} className="bg-slate-50 border border-slate-100 p-2 rounded-xl text-[11px] font-medium text-slate-600 flex items-center gap-2">
+                        <span className="w-4 h-4 bg-indigo-50 text-indigo-700 rounded-full flex items-center justify-center text-[9px] font-black shrink-0">{letter}</span>
+                        <span>{p}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="pl-8 bg-emerald-50/40 border border-emerald-100/50 p-3 rounded-xl space-y-1 mt-2">
+                <p className="text-[11px] font-extrabold text-emerald-800">✓ Kunci Jawaban: {item.kunciJawaban}</p>
+                <p className="text-[11px] text-slate-500 leading-relaxed"><strong className="text-slate-700">Pembahasan:</strong> {item.pembahasan}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderMateriAjar = (c: any) => {
+    return (
+      <div className="space-y-6 text-slate-800 leading-relaxed max-w-4xl mx-auto">
+        <div className="space-y-1">
+          <span className="text-[10px] font-black uppercase text-indigo-500 tracking-wider">I. Pengantar Belajar</span>
+          <p className="text-xs text-slate-700 font-semibold">{c.pengantar}</p>
+        </div>
+
+        {c.analogiKontekstual && (
+          <div className="bg-amber-50/50 border border-amber-100/50 p-4 rounded-2xl">
+            <span className="text-[10px] font-black uppercase text-amber-600 block mb-1">Cerita Analogi Kontekstual</span>
+            <p className="text-xs text-slate-600 italic">"{c.analogiKontekstual}"</p>
+          </div>
+        )}
+
+        <div className="space-y-4 pt-2">
+          <span className="text-[10px] font-black uppercase text-indigo-500 tracking-wider">II. Pendalaman Konsep</span>
+          <div className="space-y-3">
+            {(c.subBab || []).map((sub: any, subIdx: number) => (
+              <div key={subIdx} className="space-y-1.5 border-l-2 border-indigo-100 pl-3">
+                <h5 className="font-extrabold text-xs text-slate-900 uppercase tracking-wide">{sub.judulSub}</h5>
+                <p className="text-[11px] text-slate-600">{sub.konten}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {c.ringkasan && (
+          <div className="space-y-1 pt-2 border-t border-slate-100">
+            <span className="text-[10px] font-black uppercase text-emerald-600 tracking-wider">Ringkasan Inti</span>
+            <p className="text-[11px] text-slate-600 bg-slate-50 p-3 rounded-xl">{c.ringkasan}</p>
+          </div>
+        )}
+
+        {c.glosarium && c.glosarium.length > 0 && (
+          <div className="space-y-2 pt-2 border-t border-slate-100">
+            <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider">Kamus Istilah (Glosarium)</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {c.glosarium.map((g: any, gIdx: number) => (
+                <div key={gIdx} className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                  <strong className="text-xs text-slate-800 block">{g.kata}</strong>
+                  <span className="text-[10px] text-slate-500 mt-0.5 block leading-normal">{g.arti}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {c.aktivitasPembelajaran && (
+          <div className="space-y-1.5 pt-3 border-t border-slate-100">
+            <span className="text-[10px] font-black uppercase text-purple-600 tracking-wider">III. Lembar Aktivitas Murid</span>
+            <div className="bg-purple-50/40 border border-purple-100/50 p-3.5 rounded-xl text-[11px] text-slate-600 leading-relaxed font-medium">
+              {c.aktivitasPembelajaran}
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   // Sub-renders
@@ -1648,6 +1760,186 @@ ASESMEN FORMATIF:
               })}
             </tbody>
           </table>
+        </div>
+      </div>
+    );
+  };
+
+  const renderSuratEdaran = (c: any) => {
+    return (
+      <div className="bg-white p-8 max-w-3xl mx-auto border border-slate-200 shadow-lg rounded-2xl font-sans text-slate-800 leading-relaxed text-sm">
+        {/* Kop Surat */}
+        <div className="text-center border-b-4 border-double border-slate-800 pb-4 mb-6">
+          <h3 className="font-extrabold text-lg uppercase tracking-wider">{c.namaSekolah || "SEKOLAH DASAR NEGERI INDONESIA"}</h3>
+          <p className="text-xs text-slate-500 italic mt-1">{c.alamatSekolah || "Jl. Pendidikan No. 45, Jakarta Barat, DKI Jakarta"}</p>
+          <p className="text-[10px] text-slate-400 font-medium">Telp: (021) 555-0123 | Email: sdn.indonesia@sch.id</p>
+        </div>
+
+        {/* Nomor & Tanggal */}
+        <div className="flex justify-between items-start mb-6 text-left">
+          <div className="space-y-1 flex-1">
+            <p><strong>Nomor:</strong> {c.nomorSurat || "012/SE/SDN/VII/2026"}</p>
+            <p><strong>Lampiran:</strong> {c.lampiran || "-"}</p>
+            <p><strong>Perihal:</strong> <span className="underline font-bold">{c.perihal || "Pemberitahuan Kegiatan Akademik"}</span></p>
+          </div>
+          <div className="text-right shrink-0">
+            <p>{c.tempatTanggalSurat || "Jakarta, 9 Juli 2026"}</p>
+          </div>
+        </div>
+
+        {/* Alamat Penerima */}
+        <div className="text-left mb-6 space-y-1">
+          <p>Yth. Bapak/Ibu Orang Tua / Wali Murid</p>
+          <p>Kelas {c.kelas || "IV-A"}</p>
+          <p>di Tempat</p>
+        </div>
+
+        {/* Salam Pembuka */}
+        <p className="text-left mb-4">Dengan hormat,</p>
+
+        {/* Pembuka Surat */}
+        <p className="text-left text-justify mb-4 leading-relaxed">
+          {c.pembukaSurat || "Sehubungan dengan pelaksanaan kalender akademik tahun ajaran berjalan, kami pihak sekolah ingin menyampaikan pemberitahuan mengenai agenda penting sekolah yang akan berlangsung dalam waktu dekat."}
+        </p>
+
+        {/* Agenda / Event List (The automated calendar details!) */}
+        {c.daftarAgenda && c.daftarAgenda.length > 0 && (
+          <div className="my-6 bg-slate-50 border border-slate-100 p-5 rounded-xl text-left">
+            <h5 className="font-bold text-xs uppercase tracking-wide text-slate-700 mb-3 border-b border-slate-200 pb-1.5">Jadwal & Detail Agenda Terkait:</h5>
+            <div className="space-y-3">
+              {c.daftarAgenda.map((agenda: any, idx: number) => (
+                <div key={idx} className="flex gap-4 items-start text-xs">
+                  <div className="bg-indigo-100 text-indigo-800 font-extrabold px-3 py-1.5 rounded-lg text-center shrink-0 min-w-[100px]">
+                    {agenda.tanggal}
+                  </div>
+                  <div>
+                    <strong className="text-slate-800 block text-xs">{agenda.namaAgenda}</strong>
+                    <span className="text-[11px] text-slate-500 block mt-0.5">{agenda.keterangan || "-"}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Isi Tambahan */}
+        <p className="text-left text-justify mb-6 leading-relaxed">
+          {c.isiSurat || "Kami menghimbau kepada seluruh orang tua untuk mendampingi putra-putrinya belajar di rumah dan mempersiapkan diri dengan baik agar seluruh kegiatan akademik dapat berjalan dengan lancar."}
+        </p>
+
+        {/* Salam Penutup */}
+        <p className="text-left mb-8">
+          {c.penutupSurat || "Demikian surat pemberitahuan ini kami sampaikan. Atas perhatian, dukungan, dan kerja sama Bapak/Ibu, kami ucapkan terima kasih."}
+        </p>
+
+        {/* Tanda Tangan */}
+        <div className="flex justify-end pt-4">
+          <div className="text-center w-56 space-y-16">
+            <div>
+              <p>Hormat kami,</p>
+              <p className="font-bold">Kepala Sekolah</p>
+            </div>
+            <div className="border-t border-slate-800 pt-1.5 text-center">
+              <p className="font-bold underline">{c.namaKepalaSekolah || "Dr. H. Ahmad Fauzi, M.Pd."}</p>
+              <p className="text-xs text-slate-500 font-mono">NIP. {c.nipKepalaSekolah || "19750812 200212 1 002"}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderUndanganRapat = (c: any) => {
+    return (
+      <div className="bg-white p-8 max-w-3xl mx-auto border border-slate-200 shadow-lg rounded-2xl font-sans text-slate-800 leading-relaxed text-sm">
+        {/* Kop Surat */}
+        <div className="text-center border-b-4 border-double border-slate-800 pb-4 mb-6">
+          <h3 className="font-extrabold text-lg uppercase tracking-wider">{c.namaSekolah || "SEKOLAH DASAR NEGERI INDONESIA"}</h3>
+          <p className="text-xs text-slate-500 italic mt-1">{c.alamatSekolah || "Jl. Pendidikan No. 45, Jakarta Barat, DKI Jakarta"}</p>
+          <p className="text-[10px] text-slate-400 font-medium">Telp: (021) 555-0123 | Email: sdn.indonesia@sch.id</p>
+        </div>
+
+        {/* Nomor & Tanggal */}
+        <div className="flex justify-between items-start mb-6 text-left">
+          <div className="space-y-1 flex-1">
+            <p><strong>Nomor:</strong> {c.nomorSurat || "043/UND/SDN/VII/2026"}</p>
+            <p><strong>Lampiran:</strong> {c.lampiran || "-"}</p>
+            <p><strong>Perihal:</strong> <span className="underline font-bold">{c.perihal || "Undangan Rapat Koordinasi Dewan Guru"}</span></p>
+          </div>
+          <div className="text-right shrink-0">
+            <p>{c.tempatTanggalSurat || "Jakarta, 9 Juli 2026"}</p>
+          </div>
+        </div>
+
+        {/* Alamat Penerima */}
+        <div className="text-left mb-6 space-y-1">
+          <p>Yth. Bapak/Ibu Guru & Staf Tata Usaha</p>
+          <p>{c.namaSekolah || "SDN Indonesia"}</p>
+          <p>di Tempat</p>
+        </div>
+
+        {/* Salam Pembuka */}
+        <p className="text-left mb-4">Dengan hormat,</p>
+
+        {/* Pembuka Surat */}
+        <p className="text-left text-justify mb-4 leading-relaxed">
+          {c.pembukaSurat || "Dalam rangka meningkatkan koordinasi pelaksanaan kurikulum dan mempersiapkan evaluasi agenda sekolah mendatang, kami mengundang Bapak/Ibu Guru serta Staf TU untuk menghadiri rapat koordinasi yang akan dilaksanakan pada:"}
+        </p>
+
+        {/* Rencana Waktu & Tempat (Formated list or table) */}
+        <div className="my-6 bg-slate-50 border border-slate-100 p-5 rounded-xl text-left space-y-3.5 text-xs max-w-md mx-auto">
+          <div className="flex justify-between border-b border-slate-200 pb-2">
+            <span className="font-semibold text-slate-500 w-24">Hari, Tanggal</span>
+            <span className="text-slate-800 font-extrabold flex-1 text-right">{c.tanggalRapat || "Senin, 13 Juli 2026"}</span>
+          </div>
+          <div className="flex justify-between border-b border-slate-200 pb-2">
+            <span className="font-semibold text-slate-500 w-24">Waktu</span>
+            <span className="text-slate-800 font-extrabold flex-1 text-right">{c.waktuRapat || "09.00 - 12.00 WIB"}</span>
+          </div>
+          <div className="flex justify-between border-b border-slate-200 pb-2">
+            <span className="font-semibold text-slate-500 w-24">Tempat</span>
+            <span className="text-slate-800 font-extrabold flex-1 text-right">{c.tempatRapat || "Ruang Guru / Aula Sekolah"}</span>
+          </div>
+          <div className="flex justify-between border-b border-slate-200 pb-2">
+            <span className="font-semibold text-slate-500 w-24">Agenda Utama</span>
+            <span className="text-slate-800 font-extrabold flex-1 text-right">{c.agendaRapat || "Persiapan Pelaksanaan Ujian Akhir Semester"}</span>
+          </div>
+        </div>
+
+        {/* Pembahasan Rapat Detail */}
+        {c.detailPembahasan && c.detailPembahasan.length > 0 && (
+          <div className="my-4 text-left">
+            <p className="font-bold text-xs uppercase tracking-wide text-slate-600 mb-2">Pokok Pembahasan:</p>
+            <ul className="list-decimal pl-5 space-y-1.5 text-xs text-slate-700">
+              {c.detailPembahasan.map((pembahasan: string, idx: number) => (
+                <li key={idx} className="leading-relaxed">{pembahasan}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Isi Tambahan */}
+        <p className="text-left text-justify mb-6 leading-relaxed">
+          {c.isiSurat || "Meningat pentingnya koordinasi perihal agenda tersebut demi kelancaran kegiatan belajar mengajar kita bersama, kami mengharapkan kehadiran Bapak/Ibu tepat pada waktu yang telah ditentukan."}
+        </p>
+
+        {/* Salam Penutup */}
+        <p className="text-left mb-8">
+          {c.penutupSurat || "Demikian undangan ini kami sampaikan. Atas perhatian, komitmen, dan kehadiran Bapak/Ibu, kami ucapkan terima kasih."}
+        </p>
+
+        {/* Tanda Tangan */}
+        <div className="flex justify-end pt-4">
+          <div className="text-center w-56 space-y-16">
+            <div>
+              <p>Hormat kami,</p>
+              <p className="font-bold">Kepala Sekolah</p>
+            </div>
+            <div className="border-t border-slate-800 pt-1.5 text-center">
+              <p className="font-bold underline">{c.namaKepalaSekolah || "Dr. H. Ahmad Fauzi, M.Pd."}</p>
+              <p className="text-xs text-slate-500 font-mono">NIP. {c.nipKepalaSekolah || "19750812 200212 1 002"}</p>
+            </div>
+          </div>
         </div>
       </div>
     );

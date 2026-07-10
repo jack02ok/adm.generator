@@ -13,13 +13,70 @@ export default function CapaianPembelajaranForm({ context, onContextChange }: Ca
   const [mapel, setMapel] = useState(context.cp.mapel || "");
   const [teksCP, setTeksCP] = useState(context.cp.teksCP || "");
   const [copiedSample, setCopiedSample] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
 
   // Sync with context if updated from parent
   useEffect(() => {
-    setFase(context.cp.fase || "Fase B (Kelas 3-4)");
-    setMapel(context.cp.mapel || context.guru.mapel || "");
-    setTeksCP(context.cp.teksCP || "");
+    const isDifferent = 
+      context.cp.fase !== fase ||
+      context.cp.mapel !== mapel ||
+      context.cp.teksCP !== teksCP;
+
+    if (isDifferent) {
+      setFase(context.cp.fase || "Fase B (Kelas 3-4)");
+      setMapel(context.cp.mapel || context.guru.mapel || "");
+      setTeksCP(context.cp.teksCP || "");
+    }
   }, [context]);
+
+  // Load draft on mount
+  useEffect(() => {
+    const savedDraft = localStorage.getItem("autodraft_cp_form");
+    if (savedDraft) {
+      try {
+        const parsed = JSON.parse(savedDraft);
+        setFase(parsed.fase);
+        setMapel(parsed.mapel);
+        setTeksCP(parsed.teksCP);
+
+        const updatedCP: CapaianPembelajaran = {
+          fase: parsed.fase,
+          mapel: parsed.mapel,
+          teksCP: parsed.teksCP,
+          elemen: context.cp.elemen || ["Umum"],
+        };
+
+        onContextChange({
+          ...context,
+          cp: updatedCP,
+        });
+
+        setDraftRestored(true);
+        setTimeout(() => setDraftRestored(false), 6000);
+      } catch (e) {
+        console.error("Gagal memulihkan draf CP:", e);
+      }
+    }
+  }, []);
+
+  // Save auto-draft every 30 seconds
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (teksCP || mapel) {
+        const draftData = { fase, mapel, teksCP };
+        localStorage.setItem("autodraft_cp_form", JSON.stringify(draftData));
+
+        window.dispatchEvent(new CustomEvent("autodraft-saved", {
+          detail: { 
+            type: "Capaian Pembelajaran (CP)", 
+            timestamp: new Date().toLocaleTimeString("id-ID", { hour: '2-digit', minute: '2-digit', second: '2-digit' }) 
+          }
+        }));
+      }
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, [fase, mapel, teksCP]);
 
   // When teacher's mapel in profile changes, default the CP mapel too
   useEffect(() => {
@@ -103,6 +160,17 @@ Peserta didik mampu menyusun draf cerita fiksi mini sebanyak 3-5 kalimat runtut 
       </div>
 
       <form onSubmit={handleApply} className="p-6 space-y-4">
+        {draftRestored && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="bg-emerald-50 border border-emerald-100 p-4 rounded-2xl flex items-center gap-3 text-emerald-800 text-xs font-semibold"
+          >
+            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Sistem Auto-Drafting: Draf Capaian Pembelajaran Anda telah dipulihkan secara otomatis dari penyimpanan lokal.</span>
+          </motion.div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-500 mb-1">Fase Pembelajaran *</label>
